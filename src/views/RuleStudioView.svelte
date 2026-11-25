@@ -15,6 +15,7 @@
   import Tag from 'lucide-svelte/icons/tag';
   import TriangleAlert from 'lucide-svelte/icons/triangle-alert';
   import Upload from 'lucide-svelte/icons/upload';
+  import CodeEditor from '@/components/code/CodeEditor.svelte';
   import RuleLibraryPanel from '@/components/rules/RuleLibraryPanel.svelte';
   import SigmaAttackTagPicker from '@/components/rules/SigmaAttackTagPicker.svelte';
   import SigmaBuilderPanel from '@/components/rules/SigmaBuilderPanel.svelte';
@@ -70,6 +71,14 @@ tags:
     "ParentImage": "C:\\\\Windows\\\\explorer.exe"
   }
 ]`;
+
+  const SIGMA_EDITOR_PLACEHOLDER = `title: Example rule
+logsource:
+  product: windows
+detection:
+  selection:
+    EventID: 4688
+  condition: selection`;
 
   let rule = $state(EXAMPLE_RULE);
   let report = $state<SigmaValidationReport | null>(null);
@@ -382,14 +391,13 @@ tags:
       </div>
 
       <div class="editor-body">
-        <textarea
-          class="textarea mono rule-textarea"
+        <CodeEditor
           bind:value={rule}
+          language="yaml"
+          label="Sigma rule YAML"
+          placeholder={SIGMA_EDITOR_PLACEHOLDER}
           onkeydown={handleKeydown}
-          spellcheck="false"
-          aria-label="Sigma rule YAML"
-          placeholder="title: Example rule&#10;logsource:&#10;  product: windows&#10;detection:&#10;  selection:&#10;    EventID: 4688&#10;  condition: selection"
-        ></textarea>
+        />
 
         {#if error}
           <div class="inline-error">{error}</div>
@@ -872,14 +880,6 @@ tags:
     padding: 12px;
   }
 
-  .rule-textarea {
-    min-height: 460px;
-    font-size: 12px;
-    line-height: 1.65;
-    tab-size: 2;
-    resize: vertical;
-  }
-
   .input-actions {
     display: flex;
     align-items: center;
@@ -1280,9 +1280,6 @@ tags:
       grid-template-columns: minmax(0, 1fr);
     }
 
-    .rule-textarea {
-      min-height: 320px;
-    }
   }
 
   @media (max-width: 620px) {

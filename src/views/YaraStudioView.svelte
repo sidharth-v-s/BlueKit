@@ -13,6 +13,7 @@
   import Trash2 from 'lucide-svelte/icons/trash-2';
   import TriangleAlert from 'lucide-svelte/icons/triangle-alert';
   import Upload from 'lucide-svelte/icons/upload';
+  import CodeEditor from '@/components/code/CodeEditor.svelte';
   import { ui } from '@/app/ui.svelte';
   import { downloadText } from '@/core/export-import/download';
   import { formatBytes, toToolError } from '@/core/runtime/errors';
@@ -98,7 +99,10 @@
   let scanning = $state(false);
   let progress = $state<string | null>(null);
   let dragging = $state(false);
-  let editor: HTMLTextAreaElement | null = $state(null);
+  let editor = $state<{
+    insertText: (text: string, ensureLineBreak?: boolean) => void;
+    focus: () => void;
+  } | null>(null);
   let ruleFileInput: HTMLInputElement | null = $state(null);
   let targetInput: HTMLInputElement | null = $state(null);
   let controller: AbortController | null = null;
@@ -141,17 +145,7 @@
   }
 
   function insertSnippet(text: string): void {
-    const start = editor?.selectionStart ?? source.length;
-    const end = editor?.selectionEnd ?? start;
-    const before = source.slice(0, start);
-    const after = source.slice(end);
-    const needsBreak = before.length > 0 && !before.endsWith('\n');
-    source = `${before}${needsBreak ? '\n' : ''}${text}${after}`;
-    requestAnimationFrame(() => {
-      editor?.focus();
-      const caret = before.length + (needsBreak ? 1 : 0) + text.length;
-      editor?.setSelectionRange(caret, caret);
-    });
+    editor?.insertText(text, true);
   }
 
   async function openRuleFile(event: Event): Promise<void> {
@@ -395,15 +389,14 @@
       </div>
 
       <div class="editor-body">
-        <textarea
-          class="textarea mono rule-textarea"
+        <CodeEditor
           bind:this={editor}
           bind:value={source}
-          onkeydown={handleKeydown}
-          spellcheck="false"
-          aria-label="YARA rule source"
+          language="yara"
+          label="YARA rule source"
           placeholder={'rule Example : demo {\n  strings:\n    $a = "suspicious"\n  condition:\n    $a\n}'}
-        ></textarea>
+          onkeydown={handleKeydown}
+        />
 
         <div class="snippet-row" aria-label="Rule snippets">
           {#each SNIPPETS as snippet}
@@ -910,14 +903,6 @@
     flex-direction: column;
     gap: 10px;
     padding: 12px;
-  }
-
-  .rule-textarea {
-    min-height: 460px;
-    font-size: 12px;
-    line-height: 1.65;
-    tab-size: 2;
-    resize: vertical;
   }
 
   .snippet-row {

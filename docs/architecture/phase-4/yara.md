@@ -37,7 +37,7 @@ context, the rule source, and the scan limits.
 
 | Piece | Behaviour |
 |---|---|
-| Rule editor | Multi-rule YARA source, open `.yar`/`.yara`, example rule, clear, export exact source |
+| Rule editor | Multi-rule YARA source with syntax highlighting and line numbers; open `.yar`/`.yara`, example rule, clear, export exact source |
 | Snippets | Rule skeleton, strings, metadata, condition, `import` |
 | Compile validation | Worker compile report with the engine's original errors and warnings |
 | Import notes | Detects top-level imports and warns about `vt`, undocumented modules, and `include` |
@@ -109,6 +109,8 @@ normalization, truncation, previews, and unexpected engine payloads.
 `tests/unit/yara-job.test.ts` covers generic and dedicated payload normalization,
 file-count limits, empty files, and non-File entries.
 
+The shared editor tokenizer is covered by `tests/unit/code-highlight.test.ts`.
+
 `tests/unit/yara-engine.test.ts` initialises the real pinned WASM build in Node
 and covers:
 
@@ -126,7 +128,8 @@ browser; run `npx playwright install chromium` before `npm run test:e2e`.
 
 ## Known gaps
 
-- No syntax highlighting; the editor is a mono textarea with snippets.
+- The editor tokenizer is presentation-only. It does not parse YARA; compile
+  validation remains the engine's job.
 - No YARA rule library, collections, favourites, revision history, or diffs.
 - No metadata editor separate from the rule text.
 - No archive, directory, or memory scanning; targets are individual files.

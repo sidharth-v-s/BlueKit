@@ -18,7 +18,7 @@ detection works.
 
 | Piece | Behaviour |
 |---|---|
-| Rule editor | YAML text editor with open-file, example, and clear actions |
+| Rule editor | YAML editor with syntax highlighting, line numbers, open-file, example, and clear actions |
 | YAML formatting | Document-based reformat with a two-space indent; detection, key order, and comments are kept |
 | Metadata editor | Title, ID, status, description, references, author, date, modified, logsource, false positives, level, and tags |
 | Condition helper | Builds `detection.condition` from selection names, with all/any/of-them presets and AND/OR append |
@@ -55,6 +55,29 @@ single “invalid rule” message.
 
 The third class belongs to the evaluator, not the validator. Presenting it as a
 pass would be false assurance.
+
+## Editor highlighting and line numbers
+
+The Sigma and YARA editors share a local presentation layer. A YAML or YARA
+tokenizer marks keys, strings, numbers, booleans, comments, directives,
+condition keywords, and YARA variables and regexes. It is cosmetic only: every
+line of tokens joins back to the exact input, and validation still uses the
+format parser or engine. The tokenizer is not a second YAML or YARA parser.
+
+- Line numbers sit in a non-selectable gutter and scroll with the textarea.
+- Lines do not wrap; long lines scroll horizontally so the gutter stays aligned.
+- `Tab` inserts two spaces. `Shift` + `Tab` is left to the browser for moving
+  focus out of the editor.
+- YARA snippet buttons insert at the caret through the same editor component.
+- The native textarea remains the focusable control, so selection, undo, screen
+  readers, and mobile keyboards keep their normal behaviour.
+- Highlighting is disabled above 200,000 characters or 20,000 lines. The editor
+  then shows plain text without a gutter instead of building a huge token tree.
+- Forced-colors mode hides the overlay and shows the textarea text directly.
+
+The overlay is drawn behind a transparent-text textarea and scroll-synced with
+it. It adds no dependency and no network access. The visual theme uses the same
+tokens as the rest of the workbench.
 
 ## Formatting and metadata editing
 
@@ -442,8 +465,7 @@ library, collections, revisions, and diffs are not implemented yet.
 - It does not validate correlation rules against a correlation schema.
 - It does not judge detection quality, false-positive rate, or coverage.
 - It does not fetch anything. `logsource` is metadata only.
-- It does not provide a YARA rule library, YARA syntax highlighting, or YARA
-  collections and revision diffs yet.
+- It does not provide a YARA rule library, collections, or revision diffs yet.
 - It does not scan archives, directories, process memory, or anything other than
   user-selected files.
 
@@ -496,6 +518,14 @@ library, collections, revisions, and diffs are not implemented yet.
 - field search, description, and limits;
 - the local-test modifier subset and modifier search;
 - defensive normalization of malformed rows.
+
+`tests/unit/code-highlight.test.ts` covers:
+
+- exact text preservation for YAML and YARA, including blank and trailing lines;
+- YAML keys, list items, quoted strings, comments, dates, numbers, booleans,
+  directives, and condition keywords;
+- YARA keywords, variables, strings, comments, block-comment state, and regexes;
+- gutter numbering.
 
 `tests/unit/sigma-builder.test.ts` covers:
 
