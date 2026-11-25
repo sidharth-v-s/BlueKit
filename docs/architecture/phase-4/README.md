@@ -23,6 +23,8 @@ detection works.
 | Metadata editor | Title, ID, status, description, references, author, date, modified, logsource, false positives, level, and tags |
 | Condition helper | Builds `detection.condition` from selection names, with all/any/of-them presets and AND/OR append |
 | Visual builder | Common-pattern form that writes metadata, logsource, selections, and a generated condition as normal Sigma YAML |
+| Templates | Six format-specific starter rules for process, network, file, registry, Linux, and image-load log sources |
+| Snippets | Insert buttons for logsource, detection, selection, keyword, filter, tag, field, and false-positive blocks |
 | Capability state | Persistent author/validate/test/export notice plus a panel explaining why conversion is unavailable |
 | ATT&CK tags | Versioned Enterprise ATT&CK snapshot with tactic chips, technique search, and apply |
 | Logsource and field reference | Vendored Sigma taxonomy with logsource search/apply, field lists, and modifier support badges |
@@ -127,6 +129,32 @@ detection map, and invalid YAML. Selections and comments are left in place. The
 helper does not check that the condition only references existing selections;
 Validate and Run local test report problems after the fact. The same stale-write
 guard as the metadata editor applies.
+
+## Templates and snippets
+
+Two authoring aids sit beside the editor:
+
+- **Templates** open a panel of complete starter rules for common log sources.
+  The current set covers Windows process creation, Windows network connections,
+  Windows file events, Windows registry Run keys, Linux process creation, and
+  Windows image loads. Each template is a normal Sigma rule with placeholder
+  values, a fresh UUID, and today's date. Writing a template replaces the editor
+  contents and asks for confirmation when the editor is not empty.
+- **Snippets** are buttons under the editor. They insert a `logsource`,
+  `detection`, selection, keyword list, filter, tags, fields, or false-positive
+  block at the caret. Snippets are plain text; they do not choose indentation
+  for the current cursor position, and validation reports a misplaced fragment.
+
+Templates are starting points, not detections to deploy. Their paths, ports,
+process names, tags, and levels are examples. The panel states that every value
+is a placeholder and that the result still needs environment adaptation,
+validation, and local testing. Template ids and dates are generated at write
+time, so applying the same template twice does not produce the same rule id.
+Every template is validated against the vendored schema in the unit suite, and
+the preview shows the rendered YAML before it replaces the editor.
+
+Neither feature claims to import a rule repository, convert a rule, or know
+which template fits an environment.
 
 ## Visual rule builder
 
@@ -466,12 +494,13 @@ Ajv, `ajv-formats`, and the schema are loaded with a dynamic import the first
 time Rule Studio validates a rule. The catalog tool
 `detection.sigma-validator` uses the same dynamic import. The local evaluator is
 loaded on the first test run, and the `yaml` Document editor is loaded on the
-first format, metadata, condition, or tag action. The visual builder is loaded
-when its panel opens. The ATT&CK dataset is loaded only when the tag picker
-opens. The Sigma reference dataset is loaded only when the reference panel
-opens. Neither the route's initial chunk nor the application's initial bundle
-includes the schema, evaluator, editor, builder, ATT&CK snapshot, or Sigma
-reference.
+first format, metadata, condition, or tag action. The visual builder and
+templates are loaded when their panels open. Snippet text is a few kilobytes and
+stays in the initial bundle. The ATT&CK dataset is loaded only when the tag
+picker opens. The Sigma reference dataset is loaded only when the reference
+panel opens. Neither the route's initial chunk nor the application's initial
+bundle includes the schema, evaluator, editor, builder, templates, ATT&CK
+snapshot, or Sigma reference.
 
 `src/core/rules/sigma-meta.ts` contains only the limits and attribution metadata
 needed for the initial UI, so the view can show the cap and schema fingerprint
@@ -498,8 +527,8 @@ library, collections, revisions, and diffs are not implemented yet.
   logsource. Only pasted sample events are evaluated.
 - It does not edit detection blocks or conditions through the metadata form.
   Those stay in the YAML editor, and formatting never changes their meaning.
-- The visual builder covers common patterns only, starts a new rule instead of
-  importing the current editor, and does not judge detection quality.
+- The visual builder and templates cover common patterns only, start a new rule
+  instead of importing the current editor, and do not judge detection quality.
 - The condition helper writes text but does not validate selection references
   or condition syntax; Validate and Run local test do that.
 - The ATT&CK picker covers Enterprise only, does not update itself, and does not
@@ -575,6 +604,13 @@ library, collections, revisions, and diffs are not implemented yet.
   directives, and condition keywords;
 - YARA keywords, variables, strings, comments, block-comment state, and regexes;
 - gutter numbering.
+
+`tests/unit/sigma-templates.test.ts` covers:
+
+- unique template ids and required display fields;
+- schema validity for every rendered template;
+- fresh id/date token replacement and rejected invalid values;
+- snippet uniqueness and composition into a schema-valid rule.
 
 `tests/unit/sigma-builder.test.ts` covers:
 

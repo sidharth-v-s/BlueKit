@@ -8,6 +8,7 @@
   import GitBranch from 'lucide-svelte/icons/git-branch';
   import Hammer from 'lucide-svelte/icons/hammer';
   import Info from 'lucide-svelte/icons/info';
+  import LayoutTemplate from 'lucide-svelte/icons/layout-template';
   import LoaderCircle from 'lucide-svelte/icons/loader-circle';
   import Play from 'lucide-svelte/icons/play';
   import ShieldCheck from 'lucide-svelte/icons/shield-check';
@@ -23,8 +24,10 @@
   import SigmaConditionPanel from '@/components/rules/SigmaConditionPanel.svelte';
   import SigmaMetadataPanel from '@/components/rules/SigmaMetadataPanel.svelte';
   import SigmaReferencePanel from '@/components/rules/SigmaReferencePanel.svelte';
+  import SigmaTemplatePanel from '@/components/rules/SigmaTemplatePanel.svelte';
   import { ui } from '@/app/ui.svelte';
   import { SIGMA_MAX_INPUT_BYTES, SIGMA_SCHEMA_SOURCE } from '@/core/rules/sigma-meta';
+  import { SIGMA_SNIPPETS } from '@/core/rules/sigma-snippets';
   import type { RuleRecord } from '@/core/rules/library';
   import type { SigmaIssue, SigmaRuleSummary, SigmaValidationReport } from '@/core/rules/sigma';
   import type { SigmaTestResult } from '@/core/rules/sigma-evaluator';
@@ -119,11 +122,16 @@ detection:
   let testing = $state(false);
   let builderOpen = $state(false);
   let capabilityOpen = $state(false);
+  let templatesOpen = $state(false);
   let metadataOpen = $state(false);
   let conditionOpen = $state(false);
   let attackOpen = $state(false);
   let referenceOpen = $state(false);
   let formatting = $state(false);
+  let editor = $state<{
+    insertText: (text: string, ensureLineBreak?: boolean) => void;
+    focus: () => void;
+  } | null>(null);
 
   const byteLength = $derived(new TextEncoder().encode(rule).byteLength);
   const overLimit = $derived(byteLength > SIGMA_MAX_INPUT_BYTES);
@@ -208,6 +216,16 @@ detection:
     rule = text;
     report = null;
     error = null;
+  }
+
+  function applyTemplate(text: string): void {
+    rule = text;
+    report = null;
+    error = null;
+  }
+
+  function insertSnippet(text: string): void {
+    editor?.insertText(text, true);
   }
 
   function applyMetadata(text: string): void {
@@ -372,6 +390,15 @@ detection:
           <button
             type="button"
             class="btn btn-ghost btn-sm"
+            aria-expanded={templatesOpen}
+            onclick={() => (templatesOpen = !templatesOpen)}
+            title="Start from a format-specific template"
+          >
+            <LayoutTemplate size={12} strokeWidth={1.9} aria-hidden="true" /> Templates
+          </button>
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm"
             aria-expanded={metadataOpen}
             onclick={() => (metadataOpen = !metadataOpen)}
           >
@@ -422,12 +449,27 @@ detection:
 
       <div class="editor-body">
         <CodeEditor
+          bind:this={editor}
           bind:value={rule}
           language="yaml"
           label="Sigma rule YAML"
           placeholder={SIGMA_EDITOR_PLACEHOLDER}
           onkeydown={handleKeydown}
         />
+
+        <div class="snippet-row" aria-label="Sigma snippets">
+          <span class="snippet-label">Insert</span>
+          {#each SIGMA_SNIPPETS as snippet (snippet.id)}
+            <button
+              type="button"
+              class="snippet"
+              title={snippet.description}
+              onclick={() => insertSnippet(snippet.text)}
+            >
+              {snippet.label}
+            </button>
+          {/each}
+        </div>
 
         {#if error}
           <div class="inline-error">{error}</div>
@@ -596,6 +638,14 @@ detection:
 
   {#if capabilityOpen}
     <SigmaCapabilityPanel onclose={() => (capabilityOpen = false)} />
+  {/if}
+
+  {#if templatesOpen}
+    <SigmaTemplatePanel
+      {rule}
+      onapply={applyTemplate}
+      onclose={() => (templatesOpen = false)}
+    />
   {/if}
 
   {#if builderOpen}
@@ -975,6 +1025,38 @@ detection:
     flex-direction: column;
     gap: 10px;
     padding: 12px;
+  }
+
+  .snippet-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+
+  .snippet-label {
+    margin-right: 2px;
+    color: var(--muted-2);
+    font-size: 9.5px;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+
+  .snippet {
+    height: 22px;
+    padding: 0 7px;
+    border: 1px solid var(--border-soft);
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    white-space: nowrap;
+  }
+
+  .snippet:hover {
+    border-color: var(--accent-line);
+    color: var(--text);
   }
 
   .input-actions {
