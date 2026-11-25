@@ -32,8 +32,8 @@ detection works.
 | Rule summary | Title, id, status, level, author, logsource, condition, selections, tags |
 | Subset warnings | Correlation, time windows, aggregation, and nested selection maps |
 | Schema attribution | Schema title, SHA-256 prefix, and validator versions in the view |
-| Local test | Documented evaluator subset over one event or an array of events |
-| Test results | Per-event match state, matched selections, unsupported-feature failures |
+| Local test | Documented evaluator subset over one event, an event array, or labelled fixtures |
+| Test results | Per-event match state, matched selections, expectation status, unsupported-feature failures |
 | Rule library | Local save/update/delete, search, stored revision snapshots with diffs and restore, and load back into the editor |
 | Collections and favourites | Named rule collections and a star list, both stored locally and included in archives |
 | Import/export | Single YAML rules and versioned `bluekit.rules` bundles with attribution |
@@ -272,6 +272,8 @@ vendors only the detection-rule schema.
 | Documents | 1 | Multi-document input is rejected |
 | Sample events | 500 | Larger samples are rejected before evaluation |
 | Sample JSON | 2 MiB | Larger samples are rejected before parsing |
+| Fixture cases | 500 | Same cap as sample events; larger fixture files are rejected |
+| Fixture case name | 120 characters | Longer names are rejected instead of truncated |
 | Condition tokens | 2,000 | Longer conditions are rejected before evaluation |
 | Selections | 200 | Larger rules are rejected before evaluation |
 | Builder selections | 20 | The form refuses more; the rule itself may have more if hand-written |
@@ -314,12 +316,59 @@ location. They are never skipped silently:
 - correlation rules;
 - nested maps inside field lists or keyword lists.
 
+## Labelled fixtures
+
+Raw events stay the default input: a single JSON object is one event, and an
+array is a list of events. To compare results with expectations, wrap cases in
+the documented fixture format:
+
+```json
+{
+  "format": "bluekit.sigma.fixtures",
+  "cases": [
+    {
+      "name": "Encoded PowerShell",
+      "expect": "match",
+      "event": { "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "CommandLine": "powershell.exe -enc SQBFAFgA" }
+    },
+    {
+      "name": "Notepad",
+      "expect": "no-match",
+      "event": { "Image": "C:\\Windows\\System32\\notepad.exe", "CommandLine": "notepad.exe" }
+    }
+  ]
+}
+```
+
+- `format` must be exactly `bluekit.sigma.fixtures`. A value starting with
+  `bluekit.` that does not match is rejected, so a typo cannot silently become a
+  raw event.
+- `cases` is required and must contain 1–500 objects.
+- Each case accepts only `name`, `expect`, and `event`. Unknown keys are errors,
+  which catches mistakes such as `expected` instead of `expect`.
+- `name` is optional, trimmed, non-empty when present, and capped at 120
+  characters. It is a display label, not an identifier.
+- `expect` must be `match` or `no-match`.
+- `event` must be a JSON object. It is evaluated exactly like a raw event.
+
+The result keeps the raw per-event fields and adds `mode`, `label`, `expected`,
+`passed`, and an expectation summary (`total`, `passed`, `failed`). A mismatch
+does not turn the run into an evaluator failure: the evaluator still ran, and
+the mismatch is reported as a finding. The view shows expected versus actual
+per case, highlights failed expectations, and states that fixture labels are
+author-supplied and do not prove the rule is correct.
+
+The fixture format is intentionally not a Sigma test-case standard. It is a
+BlueKit input shape for this documented subset, and it does not imply
+compatibility with a rule repository's own test conventions.
+
 Additional semantics:
 
 - Missing fields do not match ordinary values. A `null` keyword matches a null or
   missing value in this subset.
 - `logsource` is displayed as metadata and never used to filter or route events.
 - Sample events must be JSON objects. A single object is treated as one event.
+- Labelled fixtures use the wrapper described above; raw arrays remain unlabelled.
 - Results carry the evaluator version and warnings that restate the limits above.
 
 The view labels every result as local, authoring feedback. It does not use the
@@ -538,6 +587,9 @@ library, collections, revisions, and diffs are not implemented yet.
 
 `tests/unit/sigma-evaluator.test.ts` covers:
 
+- labelled fixtures, expectation pass/fail counts, and mismatch warnings;
+- raw event arrays remaining unlabelled;
+- unknown fixture formats, unknown keys, invalid expectations, and case limits;
 - case-insensitive field matching and selection combination;
 - `all`/`any` field lists and keyword-list OR semantics;
 - boolean conditions, wildcards, and `1 of`/`all of`/`them`;

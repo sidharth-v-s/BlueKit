@@ -57,7 +57,7 @@
         <tr>
           <td>Test sample events</td>
           <td><span class="badge badge-accent">documented subset</span></td>
-          <td>Unsupported constructs fail visibly; a match is authoring feedback, not verification.</td>
+          <td>Raw events or labelled fixtures; unsupported constructs fail visibly, and a match is authoring feedback, not verification.</td>
         </tr>
         <tr>
           <td>Export</td>

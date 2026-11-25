@@ -13,6 +13,8 @@ import { SIGMA_MAX_INPUT_BYTES } from './sigma-meta';
 export const SIGMA_MAX_EVENTS = 500;
 export const SIGMA_MAX_EVENTS_BYTES = 2 * 1024 * 1024;
 export const SIGMA_EVALUATOR_VERSION = 'sigma-subset 0.1.0';
+export const SIGMA_FIXTURE_FORMAT = 'bluekit.sigma.fixtures';
+export const SIGMA_MAX_FIXTURE_NAME = 120;
 
 const ALLOWED_MODIFIERS = new Set(['contains', 'startswith', 'endswith', 'all', 'any', 'cased']);
 const MAX_LEAF_VALUES = 500;
@@ -28,15 +30,26 @@ export interface SigmaTestUnsupported {
 
 export interface SigmaTestEventResult {
   index: number;
+  label: string | null;
+  expected: boolean | null;
+  passed: boolean | null;
   matched: boolean;
   matchedSelections: string[];
   selectionResults: Record<string, boolean>;
 }
 
+export interface SigmaTestExpectationSummary {
+  total: number;
+  passed: number;
+  failed: number;
+}
+
 export interface SigmaTestSuccess {
   ok: true;
+  mode: 'events' | 'fixtures';
   eventCount: number;
   matchedCount: number;
+  expectations: SigmaTestExpectationSummary;
   events: SigmaTestEventResult[];
   selections: string[];
   condition: string;
@@ -739,7 +752,104 @@ function evaluateCondition(
   }
 }
 
-function parseEvents(text: string): { ok: true; events: Record<string, unknown>[] } | { ok: false; error: string } {
+interface ParsedEvent {
+  event: Record<string, unknown>;
+  label: string | null;
+  expected: boolean | null;
+}
+
+type ParsedEvents =
+  | { ok: true; mode: 'events' | 'fixtures'; events: ParsedEvent[] }
+  | { ok: false; error: string };
+
+function parseFixtureCase(
+  value: unknown,
+  index: number,
+): { ok: true; event: ParsedEvent } | { ok: false; error: string } {
+  const position = `Fixture case ${index + 1}`;
+  if (!isRecord(value)) {
+    return { ok: false, error: `${position} is not a JSON object.` };
+  }
+
+  const allowed = new Set(['name', 'expect', 'event']);
+  const unknownKey = Object.keys(value).find((key) => !allowed.has(key));
+  if (unknownKey) {
+    return {
+      ok: false,
+      error: `${position} has unknown key "${unknownKey}". Allowed keys are name, expect, and event.`,
+    };
+  }
+
+  let label: string | null = null;
+  if (value.name !== undefined) {
+    if (typeof value.name !== 'string') {
+      return { ok: false, error: `${position} has a non-string name.` };
+    }
+    label = value.name.trim();
+    if (label.length === 0) {
+      return { ok: false, error: `${position} has an empty name.` };
+    }
+    if (label.length > SIGMA_MAX_FIXTURE_NAME) {
+      return {
+        ok: false,
+        error: `${position} name exceeds ${SIGMA_MAX_FIXTURE_NAME} characters.`,
+      };
+    }
+  }
+
+  if (value.expect !== 'match' && value.expect !== 'no-match') {
+    return {
+      ok: false,
+      error: `${position} needs "expect": "match" or "no-match".`,
+    };
+  }
+
+  if (!isRecord(value.event)) {
+    return { ok: false, error: `${position} needs an event JSON object.` };
+  }
+
+  return {
+    ok: true,
+    event: {
+      event: value.event,
+      label,
+      expected: value.expect === 'match',
+    },
+  };
+}
+
+function parseFixtureDocument(value: Record<string, unknown>): ParsedEvents {
+  const allowed = new Set(['format', 'cases']);
+  const unknownKey = Object.keys(value).find((key) => !allowed.has(key));
+  if (unknownKey) {
+    return {
+      ok: false,
+      error: `The fixture file has unknown key "${unknownKey}". Allowed keys are format and cases.`,
+    };
+  }
+  if (!Array.isArray(value.cases)) {
+    return { ok: false, error: 'The fixture file needs a "cases" array.' };
+  }
+  if (value.cases.length === 0) {
+    return { ok: false, error: 'The fixture file has no cases.' };
+  }
+  if (value.cases.length > SIGMA_MAX_EVENTS) {
+    return {
+      ok: false,
+      error: `The fixture file exceeds the ${SIGMA_MAX_EVENTS}-case limit.`,
+    };
+  }
+
+  const events: ParsedEvent[] = [];
+  for (let index = 0; index < value.cases.length; index += 1) {
+    const parsed = parseFixtureCase(value.cases[index], index);
+    if (!parsed.ok) return parsed;
+    events.push(parsed.event);
+  }
+  return { ok: true, mode: 'fixtures', events };
+}
+
+function parseEvents(text: string): ParsedEvents {
   if (text.trim().length === 0) {
     return { ok: false, error: 'Paste one JSON event or an array of events first.' };
   }
@@ -760,19 +870,35 @@ function parseEvents(text: string): { ok: true; events: Record<string, unknown>[
     };
   }
 
+  if (
+    isRecord(parsed) &&
+    typeof parsed.format === 'string' &&
+    parsed.format.startsWith('bluekit.') &&
+    parsed.format !== SIGMA_FIXTURE_FORMAT
+  ) {
+    return {
+      ok: false,
+      error: `Unknown fixture format "${parsed.format}". Use "${SIGMA_FIXTURE_FORMAT}".`,
+    };
+  }
+
+  if (isRecord(parsed) && parsed.format === SIGMA_FIXTURE_FORMAT) {
+    return parseFixtureDocument(parsed);
+  }
+
   const rawEvents = Array.isArray(parsed) ? parsed : [parsed];
   if (rawEvents.length > SIGMA_MAX_EVENTS) {
     return { ok: false, error: `The sample exceeds the ${SIGMA_MAX_EVENTS}-event limit.` };
   }
-  const events: Record<string, unknown>[] = [];
+  const events: ParsedEvent[] = [];
   for (let index = 0; index < rawEvents.length; index += 1) {
     const event = rawEvents[index];
     if (!isRecord(event)) {
       return { ok: false, error: `Event ${index + 1} is not a JSON object.` };
     }
-    events.push(event);
+    events.push({ event, label: null, expected: null });
   }
-  return { ok: true, events };
+  return { ok: true, mode: 'events', events };
 }
 
 export function runSigmaLocalTest(ruleText: string, eventsText: string): SigmaTestResult {
@@ -807,10 +933,10 @@ export function runSigmaLocalTest(ruleText: string, eventsText: string): SigmaTe
   }
 
   const selectionNames = [...built.model.selections.keys()];
-  const results: SigmaTestEventResult[] = parsedEvents.events.map((event, index) => {
+  const results: SigmaTestEventResult[] = parsedEvents.events.map((parsed, index) => {
     const selectionResults: Record<string, boolean> = {};
     for (const [name, selection] of built.model.selections) {
-      selectionResults[name] = selectionMatches(selection, event);
+      selectionResults[name] = selectionMatches(selection, parsed.event);
     }
     const matchedSelections = selectionNames.filter((name) => selectionResults[name] === true);
     const matched = evaluateCondition(
@@ -818,19 +944,45 @@ export function runSigmaLocalTest(ruleText: string, eventsText: string): SigmaTe
       new Map(Object.entries(selectionResults)),
       selectionNames,
     );
-    return { index, matched, matchedSelections, selectionResults };
+    return {
+      index,
+      label: parsed.label,
+      expected: parsed.expected,
+      passed: parsed.expected === null ? null : matched === parsed.expected,
+      matched,
+      matchedSelections,
+      selectionResults,
+    };
   });
+
+  const expectations = {
+    total: results.filter((result) => result.expected !== null).length,
+    passed: results.filter((result) => result.passed === true).length,
+    failed: results.filter((result) => result.passed === false).length,
+  };
 
   const warnings = [
     'Local test only. A match on sample events proves the subset evaluator ran; it does not verify the detection.',
     'logsource is displayed as metadata and is not used to route events.',
     'Matching is case-insensitive unless a field uses the cased modifier. Keyword lists search all leaf values.',
   ];
+  if (parsedEvents.mode === 'fixtures') {
+    warnings.push(
+      'Fixture expectations are author-supplied labels for these samples, not a correctness proof for the rule.',
+    );
+    if (expectations.failed > 0) {
+      warnings.push(
+        `${expectations.failed} of ${expectations.total} fixture expectations did not match. Review the rule and the sample; the local test does not decide which one is wrong.`,
+      );
+    }
+  }
 
   return {
     ok: true,
+    mode: parsedEvents.mode,
     eventCount: results.length,
     matchedCount: results.filter((result) => result.matched).length,
+    expectations,
     events: results,
     selections: selectionNames,
     condition: built.model.condition,

@@ -72,6 +72,32 @@ tags:
   }
 ]`;
 
+  const EXAMPLE_FIXTURES = `{
+  "format": "bluekit.sigma.fixtures",
+  "cases": [
+    {
+      "name": "Encoded PowerShell",
+      "expect": "match",
+      "event": {
+        "EventID": 1,
+        "Image": "C:\\\\Windows\\\\System32\\\\WindowsPowerShell\\\\v1.0\\\\powershell.exe",
+        "CommandLine": "powershell.exe -NoProfile -enc SQBFAFgA",
+        "ParentImage": "C:\\\\Windows\\\\explorer.exe"
+      }
+    },
+    {
+      "name": "Notepad",
+      "expect": "no-match",
+      "event": {
+        "EventID": 1,
+        "Image": "C:\\\\Windows\\\\System32\\\\notepad.exe",
+        "CommandLine": "notepad.exe C:\\\\notes.txt",
+        "ParentImage": "C:\\\\Windows\\\\explorer.exe"
+      }
+    }
+  ]
+}`;
+
   const SIGMA_EDITOR_PLACEHOLDER = `title: Example rule
 logsource:
   product: windows
@@ -254,6 +280,10 @@ detection:
 
   function loadExampleEvents(): void {
     eventsText = EXAMPLE_EVENTS;
+  }
+
+  function loadExampleFixtures(): void {
+    eventsText = EXAMPLE_FIXTURES;
   }
 
   function handleEventsKeydown(event: KeyboardEvent): void {
@@ -624,6 +654,9 @@ detection:
         <button type="button" class="btn btn-ghost btn-sm" onclick={loadExampleEvents}>
           <FileText size={12} strokeWidth={1.9} aria-hidden="true" /> Example events
         </button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick={loadExampleFixtures}>
+          <FileText size={12} strokeWidth={1.9} aria-hidden="true" /> Example fixtures
+        </button>
         <button
           type="button"
           class="btn btn-ghost btn-sm"
@@ -638,8 +671,14 @@ detection:
     <div class="test-body">
       <div class="test-input">
         <p class="mode-note">
-          Paste one JSON event or an array. Up to 500 events and 2 MiB. `logsource` is metadata only:
-          events are not routed, enriched, or replayed.
+          Paste one JSON event, an array of events, or a labelled fixture file. Up to 500 events or
+          cases and 2 MiB. `logsource` is metadata only: events are not routed, enriched, or replayed.
+        </p>
+        <p class="mode-note fixture-hint">
+          Fixtures use <span class="mono">{'{ "format": "bluekit.sigma.fixtures", "cases": [...] }'}</span>.
+          Each case has <span class="mono">name</span> (optional), <span class="mono">expect</span>
+          (<span class="mono">match</span> or <span class="mono">no-match</span>), and an
+          <span class="mono">event</span> object.
         </p>
         <textarea
           class="textarea mono events-textarea"
@@ -694,7 +733,45 @@ detection:
             </div>
           {/if}
         {:else}
-          <div class="summary-grid test-summary">
+          {#if testResult.mode === 'fixtures'}
+            <div
+              class="verdict"
+              class:valid={testResult.expectations.failed === 0}
+              class:invalid={testResult.expectations.failed > 0}
+            >
+              {#if testResult.expectations.failed === 0}
+                <CircleCheck size={15} strokeWidth={1.9} aria-hidden="true" />
+                <div>
+                  <strong>All fixture expectations matched.</strong>
+                  <p>
+                    {testResult.expectations.passed} labelled cases matched their expected result under
+                    the documented subset. Author-supplied labels still are not a correctness proof.
+                  </p>
+                </div>
+              {:else}
+                <CircleAlert size={15} strokeWidth={1.9} aria-hidden="true" />
+                <div>
+                  <strong>
+                    {testResult.expectations.failed} of {testResult.expectations.total} fixture
+                    expectations did not match.
+                  </strong>
+                  <p>
+                    Review the rule and the sample; the local test does not decide which one is wrong.
+                  </p>
+                </div>
+              {/if}
+            </div>
+          {/if}
+
+          <div class="summary-grid test-summary" class:four={testResult.mode === 'fixtures'}>
+            {#if testResult.mode === 'fixtures'}
+              <div class="summary-item">
+                <span class="summary-value mono">
+                  {testResult.expectations.passed} / {testResult.expectations.total}
+                </span>
+                <span class="summary-label">Expectations met</span>
+              </div>
+            {/if}
             <div class="summary-item">
               <span class="summary-value mono">{testResult.matchedCount} / {testResult.eventCount}</span>
               <span class="summary-label">Matched events</span>
@@ -714,18 +791,38 @@ detection:
           </div>
 
           <div class="event-list">
-            <div class="event-row event-head">
+            <div class="event-row event-head" class:fixtures={testResult.mode === 'fixtures'}>
               <span>Event</span>
-              <span>Result</span>
+              {#if testResult.mode === 'fixtures'}
+                <span class="case-column">Case</span>
+                <span>Expected</span>
+              {/if}
+              <span>Actual</span>
               <span>Matched selections</span>
             </div>
             {#each testResult.events as event (event.index)}
-              <div class="event-row" class:matched={event.matched}>
+              <div
+                class="event-row"
+                class:fixtures={testResult.mode === 'fixtures'}
+                class:matched={event.matched}
+                class:failed={event.passed === false}
+              >
                 <span class="event-index mono">#{event.index + 1}</span>
+                {#if testResult.mode === 'fixtures'}
+                  <span class="event-label case-column" title={event.label ?? 'Unnamed case'}>
+                    {event.label ?? '—'}
+                  </span>
+                  <span class="badge {event.expected ? 'badge-accent' : 'badge-muted'}">
+                    {event.expected ? 'match' : 'no match'}
+                  </span>
+                {/if}
                 <span class="badge {event.matched ? 'badge-warning' : 'badge-muted'}">
                   {event.matched ? 'match' : 'no match'}
                 </span>
                 <span class="event-selections mono" title={JSON.stringify(event.selectionResults)}>
+                  {#if event.passed === false}
+                    <span class="mismatch">mismatch</span>
+                  {/if}
                   {event.matchedSelections.length > 0 ? event.matchedSelections.join(', ') : '—'}
                 </span>
               </div>
@@ -1142,6 +1239,15 @@ detection:
     line-height: 1.55;
   }
 
+  .fixture-hint {
+    color: var(--muted-2);
+    font-size: 10.5px;
+  }
+
+  .fixture-hint .mono {
+    color: var(--muted);
+  }
+
   .events-textarea {
     min-height: 190px;
     font-size: 11.5px;
@@ -1151,6 +1257,10 @@ detection:
 
   .test-summary {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .test-summary.four {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
   .test-condition {
@@ -1179,12 +1289,20 @@ detection:
     font-size: 11px;
   }
 
+  .event-row.fixtures {
+    grid-template-columns: 34px minmax(0, 0.8fr) 66px 66px minmax(0, 1.2fr);
+  }
+
   .event-row:last-child {
     border-bottom: 0;
   }
 
   .event-row.matched {
     background: rgba(216, 166, 87, 0.06);
+  }
+
+  .event-row.failed {
+    background: rgba(224, 108, 108, 0.08);
   }
 
   .event-head {
@@ -1197,6 +1315,25 @@ detection:
 
   .event-index {
     color: var(--muted-2);
+  }
+
+  .event-label {
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mismatch {
+    display: inline-block;
+    margin-right: 6px;
+    padding: 0 4px;
+    border-radius: 3px;
+    background: var(--danger-soft);
+    color: #f0a3a3;
+    font-size: 9px;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
   }
 
   .event-selections {
@@ -1299,6 +1436,10 @@ detection:
       grid-template-columns: minmax(0, 1fr);
     }
 
+    .test-summary.four {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
     .test-summary .summary-item {
       border-right: 0;
       border-bottom: 1px solid var(--border-soft);
@@ -1310,6 +1451,14 @@ detection:
 
     .event-row {
       grid-template-columns: 38px 70px minmax(0, 1fr);
+    }
+
+    .event-row.fixtures {
+      grid-template-columns: 30px 58px 58px minmax(0, 1fr);
+    }
+
+    .event-row.fixtures .case-column {
+      display: none;
     }
   }
 </style>
